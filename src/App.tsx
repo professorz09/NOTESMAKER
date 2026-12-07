@@ -20,6 +20,7 @@ import { isOutdatedBuild } from './utils/buildVersion';
 import { toast } from './components/Toast';
 import { getCachedSession, signInWithCredentials, isSupabaseConfigured } from './services/supabase';
 import { CURRENT_AFFAIRS_TAG } from './hooks/useProjects';
+import { isNotebookStyleOn, setNotebookPromptScope } from './services/ai/notebookStyle';
 
 function extractProjectName(html: string): string {
   const div = document.createElement('div');
@@ -731,6 +732,13 @@ const App: React.FC = () => {
   // Rasterizes the notes into a real multi-page PDF file and saves it
   // straight to Downloads (or the mobile share sheet), paginated so no
   // heading/row/diagram is ever cut across a page boundary.
+  // Notebook-style writing rules apply only to study notes (topic/text/file
+  // notes and transcript notes) — never to UPSC answers, essays, research
+  // papers, tables or current affairs.
+  useEffect(() => {
+    setNotebookPromptScope(mode !== 'currentAffairs' && (mode === 'transcript' || outputStyle === 'notes'));
+  }, [mode, outputStyle]);
+
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const handleDownloadPdfDirect = useCallback(async () => {
     const content = getExportableContent();
@@ -746,7 +754,9 @@ const App: React.FC = () => {
       // A UPSC answer renders into the printed answer-copy frame (PROFESSOR /
       // UPSC header, ruled margin, page numbers); everything else uses the
       // clean plain sheet.
-      const template = /upsc-qa-block|upsc-question/.test(content) ? 'answerCopy' : 'plain';
+      const template = /upsc-qa-block|upsc-question/.test(content)
+        ? 'answerCopy'
+        : isNotebookStyleOn() ? 'notebook' : 'plain';
       await exportContentAsPdfDirect(content, { fontSize, lineHeight, fileName: baseName, template });
       toast.success('PDF downloaded!');
     } catch (err: any) {
@@ -754,6 +764,33 @@ const App: React.FC = () => {
       toast.error(`PDF download failed: ${err?.message || 'Please try again.'}`);
     } finally {
       setIsDownloadingPdf(false);
+    }
+  }, [generatedHtml, isEditing, editorRef, getCleanHtml, fontSize, lineHeight]);
+
+  // Path 2b: page images — the same paginated rendering as the PDF, saved as
+  // one tight-cropped PNG per page inside a ZIP (handy for sharing on phone).
+  const [isDownloadingImages, setIsDownloadingImages] = useState(false);
+  const handleDownloadImages = useCallback(async () => {
+    const content = getExportableContent();
+    if (content === null) {
+      toast.info('Nothing to export yet. Generate some content first.');
+      return;
+    }
+    setIsDownloadingImages(true);
+    try {
+      const { exportContentAsPdfDirect } = await import('./utils/pdfDirectExport');
+      const html = isEditing && editorRef.current ? getCleanHtml() : (generatedHtml || '');
+      const baseName = extractProjectName(html).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Notes';
+      const template = /upsc-qa-block|upsc-question/.test(content)
+        ? 'plain'
+        : isNotebookStyleOn() ? 'notebook' : 'plain';
+      await exportContentAsPdfDirect(content, { fontSize, lineHeight, fileName: baseName, template, output: 'images' });
+      toast.success('Page images downloaded!');
+    } catch (err: any) {
+      console.error(err);
+      toast.error(`Image export failed: ${err?.message || 'Please try again.'}`);
+    } finally {
+      setIsDownloadingImages(false);
     }
   }, [generatedHtml, isEditing, editorRef, getCleanHtml, fontSize, lineHeight]);
 
@@ -1057,6 +1094,8 @@ const App: React.FC = () => {
           saveToStorage={saveToStorage}
           handleExportPDF={handleExportPDF}
           handleDownloadPdfDirect={handleDownloadPdfDirect}
+          handleDownloadImages={handleDownloadImages}
+          isDownloadingImages={isDownloadingImages}
           isDownloadingPdf={isDownloadingPdf}
           handleDownloadDocx={handleDownloadDocx}
           isDownloadingDocx={isDownloadingDocx}

@@ -1,6 +1,7 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { getAccessToken } from "../supabase";
 import { readEnv } from "../../utils/env";
+import { applyNotebookRulesToRequest } from "./notebookStyle";
 
 // All AI calls go through a Supabase Edge Function (gemini-proxy) that
 // holds the GCP Service Account key server-side and forwards to Vertex
@@ -167,15 +168,25 @@ function installProxyFetchInterceptor() {
   globalTarget.__notesmakerAiFetchPatched = true;
 }
 
+// When the "Notebook style" switch is on, every long HTML notes call gets the
+// notebook writing rules appended (JSON / short calls are left alone — see
+// applyNotebookRulesToRequest). Off, or in the Node worker, this is a no-op.
+const withNotebookRules = (client: GoogleGenAI): GoogleGenAI => {
+  const models: any = client.models;
+  const original = models.generateContent.bind(models);
+  models.generateContent = (params: any) => original(applyNotebookRulesToRequest(params));
+  return client;
+};
+
 export const createAIClient = () => {
   if (PROXY_BASE_URL) {
     installProxyFetchInterceptor();
     // apiKey is a placeholder — the interceptor above swaps it for the
     // user's Supabase JWT before the request leaves the browser.
-    return new GoogleGenAI({
+    return withNotebookRules(new GoogleGenAI({
       apiKey: 'proxied',
       httpOptions: { baseUrl: PROXY_BASE_URL },
-    });
+    }));
   }
 
   const geminiApiKey =
@@ -184,9 +195,9 @@ export const createAIClient = () => {
     '';
 
   if (geminiApiKey) {
-    return new GoogleGenAI({
+    return withNotebookRules(new GoogleGenAI({
       apiKey: geminiApiKey,
-    });
+    }));
   }
 
   throw new Error('Gemini API is not configured. Please set GEMINI_API_KEY in your environment or configure Supabase.');

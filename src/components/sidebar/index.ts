@@ -11,3 +11,4 @@ export { SidebarPdfTools } from './SidebarPdfTools';
 export { SidebarExtraTools } from './SidebarExtraTools';
 export { SidebarOnePager } from './SidebarOnePager';
 export { SidebarFooter } from './SidebarFooter';
+export { SidebarNotebookToggle } from './SidebarNotebookToggle';

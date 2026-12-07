@@ -94,3 +94,10 @@ Configured as a static site:
 6. **Moved `getSectionNodes` to `utils/editorUtils.ts`**: Pure function, no component dependency.
 7. **Removed unused types**: Cleaned `types.ts` of unused enum values.
 8. **Added favicon**: Inline SVG emoji favicon.
+
+## Notebook Style (switch)
+
+A sidebar switch (`SidebarNotebookToggle`, shown for study notes) that turns on a clean black-and-white notebook look and notebook writing rules:
+- **Look** — `src/utils/notebookCss.ts` builds one stylesheet used by both the live editor (`.editor-content.nb-style`) and the export (`template: 'notebook'` in `pdfDirectExport.ts`): "→" + underline headings, a left section rule under every `<h2>` (continued across page breaks via `.nb-in` block tags), plain thin-bordered tables, no colours.
+- **Writing rules** — `src/services/ai/notebookStyle.ts` holds the switch (localStorage `nm-notebook-style`) and appends table-heavy, professional, honest-PYQ rules to long HTML notes calls via `createAIClient` (JSON and short calls are skipped; UPSC/essay/research/table/current-affairs are out of scope). In the Node worker the switch reads as off.
+- **Page images** — Export → "Download page images" saves a ZIP with one tight-cropped PNG per page (same pagination as the PDF).
