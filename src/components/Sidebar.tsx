@@ -14,6 +14,7 @@ import {
   SidebarLanguageModel,
   SidebarDetailLevel,
   SidebarGroundingToggle,
+  SidebarNotebookToggle,
   SidebarPdfTools,
   SidebarExtraTools,
   SidebarOnePager,
@@ -294,6 +295,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               detailLevel={detailLevel} setDetailLevel={setDetailLevel} mode={mode}
               groundingEnabled={groundingEnabled} setGroundingEnabled={setGroundingEnabled}
             />
+          )}
+
+          {mode !== 'currentAffairs' && (mode === 'transcript' || outputStyle === 'notes') && (
+            <SidebarNotebookToggle />
           )}
 
           {mode === 'topic' && (outputStyle === 'upsc' || outputStyle === 'essay') && (

@@ -20,6 +20,7 @@ import {
   Bold,
   Italic,
   Underline,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import '../liquid-top.css';
@@ -45,6 +46,8 @@ interface ToolbarProps {
   handleExportPDF: () => void;
   handleDownloadPdfDirect: () => void;
   isDownloadingPdf: boolean;
+  handleDownloadImages: () => void;
+  isDownloadingImages: boolean;
   handleDownloadDocx: () => void;
   isDownloadingDocx: boolean;
   handleAddTableOfContents: () => void;
@@ -194,11 +197,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   isEditing, setIsEditing, execFormat,
   openSelectionRewriteModal, saveToStorage,
   handleExportPDF, handleDownloadPdfDirect, isDownloadingPdf,
+  handleDownloadImages, isDownloadingImages,
   handleDownloadDocx, isDownloadingDocx,
   handleAddTableOfContents,
   isDarkMode, toggleDarkMode,
 }) => {
-  const busy = isDownloadingPdf || isDownloadingDocx;
+  const busy = isDownloadingPdf || isDownloadingDocx || isDownloadingImages;
   // One quiet row: navigation and history on the left, the document's
   // actions on the right. Everything secondary lives in two menus — "Aa"
   // (reading size, spacing, theme) and Export — so the bar fits a phone
@@ -317,6 +321,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 hint="Saved straight to your device"
                 disabled={isDownloadingPdf}
                 onClick={() => { close(); handleDownloadPdfDirect(); }}
+              />
+              <MenuItem
+                icon={isDownloadingImages ? <Spinner /> : <ImageIcon className="w-4 h-4" />}
+                label="Download page images"
+                hint="One PNG per page, no side margins (ZIP)"
+                disabled={isDownloadingImages}
+                onClick={() => { close(); handleDownloadImages(); }}
               />
               <MenuItem
                 icon={isDownloadingDocx ? <Spinner /> : <FileText className="w-4 h-4" />}

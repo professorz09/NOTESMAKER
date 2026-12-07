@@ -8,6 +8,8 @@ import { BatchQueuePanel } from './BatchQueuePanel';
 import '../liquid-top.css';
 import type { UPSCAnswerStyle, UPSCSubject, PYQQuestionItem } from '../services/ai/index';
 import type { BatchQueueItem } from '../hooks/useBatchQueue';
+import { useNotebookStyle } from '../hooks/useNotebookStyle';
+import { ensureNotebookLiveStyles } from '../utils/notebookCss';
 
 interface EditorCanvasProps {
   generatedHtml: string | null;
@@ -93,11 +95,13 @@ export const EditorCanvas: React.FC<EditorCanvasProps> = ({
 }) => {
   const showContent = !!generatedHtml;
   const isBusy = status !== GenerationStatus.IDLE;
+  const [notebookStyle] = useNotebookStyle();
+  React.useEffect(() => { if (notebookStyle) ensureNotebookLiveStyles(); }, [notebookStyle]);
 
   return (
     <div className="w-full max-w-[900px] mx-auto">
       <div
-        className={`editor-container page-container size-a4 editor-content nm-paper relative bg-white dark:bg-[#141417] ${isEditing ? 'is-editing' : ''}`}
+        className={`editor-container page-container size-a4 editor-content nm-paper relative bg-white dark:bg-[#141417] ${isEditing ? 'is-editing' : ''} ${notebookStyle ? 'nb-style' : ''}`}
         style={{ fontSize: `${fontSize}pt`, '--editor-lh': lineHeight } as React.CSSProperties}
       >
         {/* Overlaid, NOT swapped in place of the editor. Unmounting the

@@ -1,4 +1,5 @@
 import { buildContentStyleRules } from './editorUtils';
+import { buildNotebookCss, markNotebookSections } from './notebookCss';
 
 // ---------------------------------------------------------------------------
 // Direct PDF download — no browser print dialog.
@@ -39,7 +40,8 @@ const MM_TO_PX = 96 / 25.4; // CSS px per mm at 96dpi, the unit html-to-image/ca
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
 
-export type PdfTemplate = 'plain' | 'answerCopy';
+// 'notebook' = the plain A4 sheet with the black-and-white Notebook-style look.
+export type PdfTemplate = 'plain' | 'answerCopy' | 'notebook';
 
 // Where the content image sits on each A4 page, per template. All in mm.
 interface PageGeometry {
@@ -268,12 +270,17 @@ export interface DirectPdfExportOptions {
   lineHeight: number;
   fileName: string;
   template?: PdfTemplate;
+  // 'pdf' (default) saves one A4 PDF. 'images' saves a ZIP of one PNG per
+  // page, cropped tight to the content (small white border, no empty side
+  // margins) — handy for sharing pages on a phone.
+  output?: 'pdf' | 'images';
   onProgress?: (current: number, total: number) => void;
 }
 
 export async function exportContentAsPdfDirect(content: string, opts: DirectPdfExportOptions): Promise<void> {
   const { fontSize, lineHeight, fileName, onProgress } = opts;
   const template: PdfTemplate = opts.template ?? 'plain';
+  const output = opts.output ?? 'pdf';
   if (!content.trim()) throw new Error('No content to export.');
 
   const geo = geometryFor(template);
@@ -292,6 +299,7 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
   styleTag.setAttribute('data-pdf-export', 'true');
   styleTag.textContent = buildContentStyleRules('.pdf-export-content', Math.max(fontSize, 10), lineHeight);
   if (template === 'answerCopy') styleTag.textContent += ANSWER_COPY_OVERRIDES('.pdf-export-content');
+  if (template === 'notebook') styleTag.textContent += buildNotebookCss('.pdf-export-content');
   document.head.appendChild(styleTag);
 
   // Off-screen HOST that hides the whole rig from the user. The off-screen
@@ -318,6 +326,12 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
 
     const wrapperTop = wrapper.getBoundingClientRect().top;
     const flowBlocks = collectFlowBlocks(wrapper);
+    if (template === 'notebook') {
+      // Tag each section's blocks so the left section rule continues on
+      // pages that don't start with the section's own <h2>.
+      markNotebookSections(flowBlocks);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }
     const blocks = flowBlocks.map((el) => {
       const r = el.getBoundingClientRect();
       return { html: el.outerHTML, top: r.top - wrapperTop, bottom: r.bottom - wrapperTop };
@@ -331,7 +345,7 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
     const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
     // Resolution + JPEG quality scale down as the document grows, so a long
     // export stays sharp enough for print without ballooning memory/file size.
-    const pixelRatio = pages.length > 40 ? 1.25 : pages.length > 20 ? 1.5 : 2;
+    const pixelRatio = output === 'images' ? 2 : pages.length > 40 ? 1.25 : pages.length > 20 ? 1.5 : 2;
     const quality = pages.length > 25 ? 0.82 : 0.9;
 
     // Embed the web fonts (incl. Noto Sans Devanagari) ONCE and reuse it for
@@ -348,6 +362,21 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
 
     let pdfPageAdded = false;
     let pageCount = 0;
+    const pageImages: Blob[] = [];
+    // Image output: the page canvas with a small white border, saved as PNG.
+    const addPngPage = async (source: HTMLCanvasElement) => {
+      const pad = Math.round(10 * pixelRatio);
+      const framed = document.createElement('canvas');
+      framed.width = source.width + pad * 2;
+      framed.height = source.height + pad * 2;
+      const fctx = framed.getContext('2d')!;
+      fctx.fillStyle = '#ffffff';
+      fctx.fillRect(0, 0, framed.width, framed.height);
+      fctx.drawImage(source, pad, pad);
+      const blob = await new Promise<Blob | null>((res) => framed.toBlob(res, 'image/png'));
+      releaseCanvas(framed);
+      if (blob) pageImages.push(blob);
+    };
     // Open a fresh page (frame + page number for the answer-copy template) and
     // place a content image inside its writing area.
     const addImagePage = (imgData: string, heightPx: number) => {
@@ -376,7 +405,8 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
       });
 
       if (!pages[i].oversized || canvas.height <= pageHeightPx * pixelRatio + 1) {
-        addImagePage(canvas.toDataURL('image/jpeg', quality), capturedHeightPx);
+        if (output === 'images') await addPngPage(canvas);
+        else addImagePage(canvas.toDataURL('image/jpeg', quality), capturedHeightPx);
       } else {
         // Oversized single block — raster-slice its canvas across pages.
         const sliceCanvas = document.createElement('canvas');
@@ -389,7 +419,8 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
           sliceCtx.fillStyle = '#ffffff';
           sliceCtx.fillRect(0, 0, canvas.width, h);
           sliceCtx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-          addImagePage(sliceCanvas.toDataURL('image/jpeg', quality), h / pixelRatio);
+          if (output === 'images') await addPngPage(sliceCanvas);
+          else addImagePage(sliceCanvas.toDataURL('image/jpeg', quality), h / pixelRatio);
         }
         releaseCanvas(sliceCanvas);
       }
@@ -400,7 +431,23 @@ export async function exportContentAsPdfDirect(content: string, opts: DirectPdfE
       await new Promise((r) => setTimeout(r, 0));
     }
 
-    doc.save(fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`);
+    if (output === 'images') {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      const base = fileName.replace(/\.pdf$/i, '');
+      pageImages.forEach((blob, n) => zip.file(`${base}_page_${String(n + 1).padStart(2, '0')}.png`, blob));
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${base}_pages.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } else {
+      doc.save(fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`);
+    }
   } finally {
     document.body.removeChild(offscreen);
     document.head.removeChild(styleTag);
