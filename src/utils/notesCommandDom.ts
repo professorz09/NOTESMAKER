@@ -169,7 +169,12 @@ export const packChunks = (groups: string[], max: number): string[] => {
 export const countWords = (html: string): number => {
   const div = document.createElement('div');
   div.innerHTML = html;
-  const t = norm(div.textContent || '');
+  // Text nodes joined with spaces: textContent would glue the last word of
+  // one paragraph to the first of the next.
+  const parts: string[] = [];
+  const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) parts.push(n.textContent || '');
+  const t = norm(parts.join(' '));
   return t ? t.split(' ').length : 0;
 };
 
