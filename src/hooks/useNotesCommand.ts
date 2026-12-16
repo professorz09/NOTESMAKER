@@ -3,6 +3,9 @@ import {
   planNotesCommand,
   answerFromNotes,
   editNotesPart,
+  onePagerPart,
+  checkCoverage,
+  patchCoverage,
   type NotesAnswer,
 } from '../services/ai/notesCommand';
 import {
@@ -39,6 +42,8 @@ export type NotesCommandResult =
       afterWords: number;
       scopeNote: string;
       warning: string;
+      // One-pager only: what the fact check found and fixed.
+      coverage: string;
     };
 
 interface Props {
@@ -90,8 +95,57 @@ export function useNotesCommand({ getCleanHtml, isResettingRef, setGeneratedHtml
       const outline = headings.map(h => `${'  '.repeat(h.level - 1)}${h.text}`).join('\n') || '(no headings)';
       let warning = '';
       let scopeNote = 'Poore notes';
+      let coverage = '';
 
-      if (plan.scope === 'sections') {
+      if (plan.style === 'onepager') {
+        // Whole notes, so material added since the last one-pager is folded
+        // into the card too. Each part is condensed, then checked fact by
+        // fact against its source, then patched if anything was dropped or
+        // invented.
+        const parts = packChunks(groupTopLevel(doc), PART_CHARS);
+        scopeNote = 'Poore notes · one-pager';
+        setProgress('Compact one-pager bana raha hoon…');
+        const outs: string[] = new Array(parts.length).fill('');
+        let restored = 0;
+        let removed = 0;
+        let unchecked = 0;
+        let empty = 0;
+        let done = 0;
+        await mapWithConcurrency(parts.length, PART_CONCURRENCY, async idx => {
+          const src = parts[idx];
+          const r = await onePagerPart({ html: src, index: idx, total: parts.length }, ask, model);
+          if (r.truncated) warning = 'Jawab beech me kat gaya ho sakta hai — apply karne se pehle end check kar lo.';
+          if (stale()) return;
+          if (!r.html.trim()) { outs[idx] = src; empty++; return; }
+          let html = sanitizeHtml(r.html);
+          setProgress('Check kar raha hoon koi fact chhoota ya extra to nahi juda…');
+          const report = await checkCoverage(notesAsText(parseNotes(src)), notesAsText(parseNotes(html)), model);
+          if (stale()) return;
+          if (report.checked && (report.missing.length || report.added.length)) {
+            try {
+              const fixed = await patchCoverage(html, report, model);
+              if (fixed.trim()) {
+                html = sanitizeHtml(fixed);
+                restored += report.missing.length;
+                removed += report.added.length;
+              } else unchecked++;
+            } catch { unchecked++; }
+          } else if (!report.checked) unchecked++;
+          outs[idx] = html;
+          done++;
+          if (!stale() && parts.length > 1) setProgress(`${done}/${parts.length} hisse ho gaye…`);
+        });
+        if (stale()) return;
+        if (empty) warning = `${empty} hissa waisa hi chhoda, AI ne kuch nahi lautaya.`;
+        const fixes = [
+          restored ? `${restored} chhoote facts wapas jode` : '',
+          removed ? `${removed} extra baatein hatayi` : '',
+        ].filter(Boolean).join(', ');
+        coverage = unchecked
+          ? `Fact check ${unchecked} hisse me nahi ho paya — apply se pehle ek baar dekh lo.${fixes ? ` Baaki me ${fixes}.` : ''}`
+          : fixes ? `Fact check: ${fixes}.` : 'Fact check: sab facts mile, kuch extra nahi juda.';
+        doc.innerHTML = outs.join('\n');
+      } else if (plan.scope === 'sections') {
         // Sections named in the request, minus any that sit inside another
         // named section (that one already covers them).
         const picked = plan.sections
@@ -149,6 +203,7 @@ export function useNotesCommand({ getCleanHtml, isResettingRef, setGeneratedHtml
         afterWords: countWords(html),
         scopeNote,
         warning,
+        coverage,
       });
     } catch (e) {
       if (stale()) return;

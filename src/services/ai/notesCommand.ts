@@ -17,6 +17,9 @@ export interface NotesCommandPlan {
   scope: 'all' | 'sections';
   sections: number[];
   label: string;
+  // 'onepager' = rewrite into the dense one-pager layout, keeping every fact
+  // and adding none (checked by a second call afterwards).
+  style: 'normal' | 'onepager';
 }
 
 const PLAN_CONFIG = {
@@ -28,24 +31,33 @@ const PLAN_CONFIG = {
 // fails — the safe default, since an answer changes nothing.
 const QUESTION_RE = /\?|\b(kya|kahan|kaha|kaun|kab|kyun|kyon|kitna|kitne|batao|bata|dhundo|dhoondo|find|search|where|what|which|who|when|why|how many|is there|hai kya)\b/i;
 
-export const fallbackPlan = (instruction: string): NotesCommandPlan => ({
-  mode: QUESTION_RE.test(instruction) ? 'answer' : 'edit',
-  scope: 'all',
-  sections: [],
-  label: '',
-});
+const ONE_PAGER_RE = /one[\s-]?pager|one[\s-]?page|ek\s*page|1[\s-]?page|compact\s*style/i;
+
+export const fallbackPlan = (instruction: string): NotesCommandPlan => {
+  const onePager = ONE_PAGER_RE.test(instruction);
+  return {
+    mode: onePager ? 'edit' : QUESTION_RE.test(instruction) ? 'answer' : 'edit',
+    scope: 'all',
+    sections: [],
+    label: '',
+    style: onePager ? 'onepager' : 'normal',
+  };
+};
 
 export const parsePlan = (text: string, headingCount: number, instruction: string): NotesCommandPlan => {
   const m = /\{[\s\S]*\}/.exec(text || '');
   if (!m) return fallbackPlan(instruction);
   try {
-    const raw = JSON.parse(m[0]) as Partial<{ mode: string; scope: string; sections: unknown; label: string }>;
-    const mode = raw.mode === 'edit' ? 'edit' : raw.mode === 'answer' ? 'answer' : fallbackPlan(instruction).mode;
+    const raw = JSON.parse(m[0]) as Partial<{ mode: string; scope: string; sections: unknown; label: string; style: string }>;
+    const fb = fallbackPlan(instruction);
+    // The one-pager words are unambiguous; they win over the model's guess.
+    const style = fb.style === 'onepager' || raw.style === 'onepager' ? 'onepager' : 'normal';
+    const mode = style === 'onepager' ? 'edit' : raw.mode === 'edit' ? 'edit' : raw.mode === 'answer' ? 'answer' : fb.mode;
     const sections = Array.isArray(raw.sections)
       ? Array.from(new Set(raw.sections.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n < headingCount)))
       : [];
     const scope = raw.scope === 'sections' && sections.length ? 'sections' : 'all';
-    return { mode, scope, sections: scope === 'sections' ? sections : [], label: typeof raw.label === 'string' ? raw.label.slice(0, 80) : '' };
+    return { mode, scope, sections: scope === 'sections' ? sections : [], label: typeof raw.label === 'string' ? raw.label.slice(0, 80) : '', style };
   } catch {
     return fallbackPlan(instruction);
   }
@@ -68,8 +80,9 @@ Decide:
 - "scope": "sections" only if the request clearly names particular headings or topics; otherwise "all".
 - "sections": the outline numbers it names when scope is "sections" (include just the headings named, not their children), else [].
 - "label": 2-5 words describing the action, in the request's own language.
+- "style": "onepager" if they ask for one-pager / one-page / compact-style notes (dense single-page layout), else "normal".
 
-Reply with JSON only: {"mode":"…","scope":"…","sections":[…],"label":"…"}
+Reply with JSON only: {"mode":"…","scope":"…","sections":[…],"label":"…","style":"…"}
 `;
   try {
     const ai = createAIClient();
@@ -185,4 +198,127 @@ Output: the edited HTML for this part only. No commentary, no markdown fences.
   });
   const finish = String(res.candidates?.[0]?.finishReason || '');
   return { html: cleanHtmlOutput(res.text || ''), truncated: finish === 'MAX_TOKENS' };
+};
+
+// --- Compact one-pager ---------------------------------------------------
+// Rewrites the student's own notes into the dense one-pager layout (the
+// same .one-pager-card classes the One Pager generator uses, styled in the
+// editor and in both exports). The content must stay exactly the same: every
+// fact kept, nothing new added — only written tighter, with tables wherever
+// items share attributes. A second call then checks the result against the
+// original and a third puts back anything missing / takes out anything added.
+
+export const onePagerPart = async (
+  part: EditPart,
+  instruction: string,
+  modelName: string,
+): Promise<{ html: string; truncated: boolean }> => {
+  const whereLine = part.total > 1
+    ? `This is part ${part.index + 1} of ${part.total} of the notes; the other parts are done separately. Make one card for THIS part only.`
+    : 'This is the whole of the notes.';
+  const prompt = `
+Role: Expert note-condenser. Rewrite a student's own notes into ultra-compact one-pager notes.
+
+Student's request: "${instruction}"
+${whereLine}
+
+Source notes HTML:
+${part.html}
+
+THE THREE LAWS (they override everything else):
+1. KEEP EVERY FACT. Every name, number, date, year, article, section, case, scheme, committee, place, definition, cause, effect, example, comparison and exception in the source must appear in your output. If in doubt, keep it.
+2. ADD NOTHING. No fact, example, number, heading topic or opinion that is not in the source — not even a true one you know. No intro, no conclusion, no "exam tip" unless the source has it.
+3. SAME CONTENT, LESS SPACE. Only the wording and layout change: cut filler, connectives and repetition; merge points that say the same thing; turn sentences into short bullets; put anything with 2+ items sharing the same attributes (dates/events, scheme/year/ministry, type/feature, A vs B) into a table.
+
+Layout (the app styles these classes; no inline styles):
+<div class="one-pager-card">
+  <div class="op-header"><h2 class="op-title">[the notes' own title]</h2><div class="op-meta">[subject • 2-4 words, from the source]</div></div>
+  <div class="op-grid">
+    <div class="op-col"> sections… </div>
+    <div class="op-col"> sections… </div>
+  </div>
+</div>
+Section: <div class="op-section"><h4 class="op-section-title">[short title from the source's own headings]</h4> then <ul class="op-list"><li>…</li></ul> and/or <table class="op-table"><thead>…</thead><tbody>…</tbody></table></div>
+A table too wide for a column goes after the op-grid, still inside the card.
+- Bullets: 4-12 words, one fact each, <strong> on the specific bit (number, year, name).
+- Keep the source's language and script.
+- Keep <img data-nm-img="…"> tags and <span data-nm-svg="…"> placeholders, each in the section it belongs to.
+- If the source already holds a one-pager card plus other material (notes added later), fold that material into the card's matching sections, or new sections, so there is still one card.
+- Aim for one printed page. If the facts need more room, it may run longer — dropping a fact is never acceptable.
+
+Output: only the HTML, starting with <div class="one-pager-card">. No commentary, no markdown fences.
+`;
+  const ai = createAIClient();
+  const res = await ai.models.generateContent({ model: modelName, contents: prompt, config: NOTES_GEN_CONFIG });
+  const finish = String(res.candidates?.[0]?.finishReason || '');
+  return { html: cleanHtmlOutput(res.text || ''), truncated: finish === 'MAX_TOKENS' };
+};
+
+export interface CoverageReport { missing: string[]; added: string[]; checked: boolean }
+
+export const parseCoverage = (text: string): CoverageReport => {
+  const m = /\{[\s\S]*\}/.exec(text || '');
+  if (!m) return { missing: [], added: [], checked: false };
+  try {
+    const raw = JSON.parse(m[0]) as Partial<{ missing: unknown; added: unknown }>;
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map(x => x.trim().slice(0, 300)).slice(0, 40) : []);
+    return { missing: list(raw.missing), added: list(raw.added), checked: true };
+  } catch {
+    return { missing: [], added: [], checked: false };
+  }
+};
+
+const CHECK_CONFIG = {
+  maxOutputTokens: 8192,
+  thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+} as const;
+
+// Fact-by-fact comparison of the condensed version against the source.
+export const checkCoverage = async (sourceText: string, condensedText: string, modelName: string): Promise<CoverageReport> => {
+  const prompt = `
+Compare a condensed version of study notes against the original, fact by fact.
+
+<original>
+${sourceText}
+</original>
+
+<condensed>
+${condensedText}
+</condensed>
+
+List:
+- "missing": every fact (name, number, date, article, example, definition, cause, effect, comparison…) present in the original but absent from the condensed version. A fact counts as present if its meaning survives in shorter words.
+- "added": every fact in the condensed version that the original does not contain.
+Write each item as a short self-contained fact in the original's language. Ignore wording, order and formatting differences.
+
+Reply with JSON only: {"missing":["…"],"added":["…"]}
+`;
+  try {
+    const ai = createAIClient();
+    const res = await ai.models.generateContent({ model: modelName, contents: prompt, config: CHECK_CONFIG });
+    return parseCoverage(res.text || '');
+  } catch {
+    return { missing: [], added: [], checked: false };
+  }
+};
+
+// Puts missing facts back into the right sections and removes added ones,
+// changing nothing else.
+export const patchCoverage = async (condensedHtml: string, report: Pick<CoverageReport, 'missing' | 'added'>, modelName: string): Promise<string> => {
+  const prompt = `
+You fix a condensed one-pager of study notes.
+
+One-pager HTML:
+${condensedHtml}
+
+${report.missing.length ? `Facts that were left out — add each one, compactly (a short bullet or a table cell), in the section where it belongs:\n${report.missing.map(f => `- ${f}`).join('\n')}` : ''}
+
+${report.added.length ? `Facts that are not in the student's original notes — remove each one:\n${report.added.map(f => `- ${f}`).join('\n')}` : ''}
+
+Change nothing else: same layout, classes, wording and order. Keep <img data-nm-img> tags and <span data-nm-svg> placeholders.
+Output: only the corrected HTML. No commentary, no markdown fences.
+`;
+  const ai = createAIClient();
+  const res = await ai.models.generateContent({ model: modelName, contents: prompt, config: NOTES_GEN_CONFIG });
+  return cleanHtmlOutput(res.text || '');
 };

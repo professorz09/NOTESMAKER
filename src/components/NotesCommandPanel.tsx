@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, type RefObject } from 'react';
-import { Search, Sparkles, X, Globe2, Check, Undo2, AlertTriangle } from 'lucide-react';
+import { Search, Sparkles, X, Globe2, Check, Undo2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Button } from './Button';
 import { toast } from './Toast';
 import { sanitizeHtml } from '../utils/sanitize';
@@ -27,7 +27,7 @@ interface Props {
 }
 
 // Ready-made asks for the most common whole-notes jobs; tapping one runs it.
-const QUICK_ASKS = ['Notes compact karo', 'Short summary bana do', 'Simple bhasha me likho', 'Points ko tables me badlo'];
+const QUICK_ASKS = ['Compact one-pager banao', 'Notes compact karo', 'Short summary bana do', 'Simple bhasha me likho', 'Points ko tables me badlo'];
 
 export const NotesCommandPanel: React.FC<Props> = ({
   isOpen, onClose, editorRef, getCleanHtml,
@@ -199,6 +199,11 @@ export const NotesCommandPanel: React.FC<Props> = ({
                 </span>
               </div>
               <p className="nm-muted text-xs mb-2 truncate">{edit.scopeNote}</p>
+              {edit.coverage && (
+                <p className="nm-muted text-xs mb-2 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" /> {edit.coverage}
+                </p>
+              )}
               {edit.warning && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 mb-2 flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" /> {edit.warning}
