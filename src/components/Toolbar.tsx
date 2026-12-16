@@ -20,6 +20,7 @@ import {
   Bold,
   Italic,
   Underline,
+  Search,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import '../liquid-top.css';
@@ -50,6 +51,8 @@ interface ToolbarProps {
   handleAddTableOfContents: () => void;
   isDarkMode: boolean;
   toggleDarkMode: () => void;
+  hasContent: boolean;
+  openNotesCommand: () => void;
 }
 
 const IconBtn: React.FC<{
@@ -197,6 +200,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   handleDownloadDocx, isDownloadingDocx,
   handleAddTableOfContents,
   isDarkMode, toggleDarkMode,
+  hasContent, openNotesCommand,
 }) => {
   const busy = isDownloadingPdf || isDownloadingDocx;
   // One quiet row: navigation and history on the left, the document's
@@ -241,6 +245,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         )}
 
         <div className="flex-1 min-w-1" aria-hidden="true" />
+
+        {/* While editing, the format buttons fill a phone's bar; search
+            stays one tap away after Done. */}
+        <IconBtn
+          onClick={openNotesCommand}
+          disabled={!hasContent}
+          title="AI Search — find, ask or change your notes"
+          className={isEditing ? 'nmt-narrow-hide' : ''}
+        >
+          <Search className="w-[18px] h-[18px]" />
+        </IconBtn>
 
         {isEditing ? (
           <>

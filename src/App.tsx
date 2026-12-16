@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
 import { RewriteModal } from './components/RewriteModal';
+import { NotesCommandPanel } from './components/NotesCommandPanel';
 import './liquid-top.css';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { ClearConfirmModal } from './components/ClearConfirmModal';
@@ -13,6 +14,7 @@ import { useHistory } from './hooks/useHistory';
 import { useEditorContent } from './hooks/useEditorContent';
 import { useGeneration } from './hooks/useGeneration';
 import { useAIEdit } from './hooks/useAIEdit';
+import { useNotesCommand } from './hooks/useNotesCommand';
 import { useProjects } from './hooks/useProjects';
 import { buildPrintHtml, safeSaveDraft } from './utils/editorUtils';
 import { sanitizeHtml } from './utils/sanitize';
@@ -210,6 +212,10 @@ const App: React.FC = () => {
     handleRewriteSubmit,
     handleSectionRemove,
   } = useAIEdit({ isEditing, generatedHtml, getCurrentHtml, pushToHistory, saveToStorage, editorRef, isResettingRef, setGeneratedHtml });
+
+  // Whole-notes AI Search: find text, ask about the notes, or have the AI
+  // change all of them (compact, summarize, translate…) after a preview.
+  const notesCommand = useNotesCommand({ getCleanHtml, isResettingRef, setGeneratedHtml, pushToHistory });
 
   // Read inside callbacks (sync, shortcuts) that must not be rebuilt every
   // time the generation status ticks.
@@ -1063,6 +1069,8 @@ const App: React.FC = () => {
           handleAddTableOfContents={handleAddTableOfContents}
           isDarkMode={isDarkMode}
           toggleDarkMode={() => setIsDarkMode(d => !d)}
+          hasContent={!!generatedHtml}
+          openNotesCommand={() => notesCommand.setOpen(true)}
         />
 
         <div className="nm-scroll flex-1 overflow-auto pt-[76px] md:pt-[86px] pb-12 px-2 sm:px-4 md:px-6 lg:px-10 xl:px-16 relative">
@@ -1120,6 +1128,25 @@ const App: React.FC = () => {
         selectionText={rewriteType === 'section' ? 'Selected Section Context…' : ((selectionRangeRef.current?.toString().substring(0, 150) ?? '') + '…')}
         modalImages={modalImages}
         setModalImages={setModalImages}
+      />
+
+      <NotesCommandPanel
+        isOpen={notesCommand.open}
+        onClose={notesCommand.close}
+        editorRef={editorRef}
+        getCleanHtml={getCleanHtml}
+        busy={notesCommand.busy}
+        progress={notesCommand.progress}
+        result={notesCommand.result}
+        error={notesCommand.error}
+        run={notesCommand.run}
+        apply={notesCommand.apply}
+        discard={notesCommand.discard}
+        cancel={notesCommand.cancel}
+        model={notesCommand.model}
+        setModel={notesCommand.setModel}
+        grounded={notesCommand.grounded}
+        setGrounded={notesCommand.setGrounded}
       />
 
       <ClearConfirmModal

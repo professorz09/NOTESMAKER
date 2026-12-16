@@ -32,6 +32,8 @@ export function useEditorContent({ pushToHistory }: UseEditorContentProps) {
     clone.querySelectorAll('tfoot.table-extend-tfoot').forEach(tf => tf.remove());
     clone.querySelectorAll('caption.empty-caption').forEach(c => c.remove());
     clone.querySelectorAll('[data-edit-id]').forEach(el => el.removeAttribute('data-edit-id'));
+    // AI Search's short highlight on a found block must never be saved.
+    clone.querySelectorAll('.nm-find-hit').forEach(el => el.classList.remove('nm-find-hit'));
     clone.querySelectorAll('font').forEach(font => {
       const span = document.createElement('span');
       span.innerHTML = font.innerHTML;
