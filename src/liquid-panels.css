@@ -122,3 +122,15 @@
    the bottom), bottom centre from 640px up */
 .nm-toast-stack { top: calc(env(safe-area-inset-top, 0px) + 12px); }
 @media (min-width: 640px) { .nm-toast-stack { top: auto; bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); } }
+
+/* AI Search: a found block flashes in the editor after a jump. */
+.nm-find-hit {
+  outline: 2px solid rgba(var(--ac-rgb), 0.7);
+  outline-offset: 3px;
+  border-radius: 6px;
+  background: rgba(var(--ac-rgb), 0.12);
+  transition: background 0.4s ease, outline-color 0.4s ease;
+}
+.nm-answer p + p, .nm-answer p + ul, .nm-answer ul + p { margin-top: 0.5rem; }
+.nm-answer ul { list-style: disc; padding-left: 1.1rem; }
+.nm-answer strong { color: var(--nm-head); }
